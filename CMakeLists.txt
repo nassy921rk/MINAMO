@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(Minamo VERSION 0.1.0 LANGUAGES C CXX)
+project(Minamo VERSION 0.3.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -30,7 +30,7 @@ juce_add_plugin(Minamo
 
 juce_add_binary_data(MinamoAssets SOURCES assets/bg.jpg)
 
-target_sources(Minamo PRIVATE Source/PluginProcessor.cpp Source/PluginEditor.cpp)
+target_sources(Minamo PRIVATE Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/EditView.cpp)
 
 target_compile_definitions(Minamo PUBLIC
     JUCE_WEB_BROWSER=0

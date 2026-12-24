@@ -10,9 +10,11 @@
 #include <juce_data_structures/juce_data_structures.h>
 #include "Params.h"
 
-// 覚える対象の番号: 0〜 はつまみ、kLearnAction + n はノートで動かす操作(0〜3=コード、4=PLAY)
+// 覚える対象の番号: 0〜 はつまみ、kLearnAction + n はノートで動かす操作(コードと PLAY)
 inline constexpr int kLearnAction = 1000;
-inline constexpr int kNumActions = 5;
+inline constexpr int kNumActions = 9;   // 0〜3=コード1〜4、4=PLAY、5〜8=コード5〜8
+inline int chordOfAction (int a) { return a < 0 || a == 4 ? -1 : (a < 4 ? a : a - 1); }
+inline int actionOfChord (int c) { return c < 4 ? c : c + 1; }
 
 class MidiMap final : private juce::AsyncUpdater
 {

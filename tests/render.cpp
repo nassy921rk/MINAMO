@@ -47,11 +47,65 @@ static void writeWav (const std::string& path, const std::vector<float>& data, i
     std::fclose (f);
 }
 
+static void testSongEditing()
+{
+    Song s = Song::initial();
+    check (s.count == 4 && s.totalSteps() == 64 && s.blocks[1].chord.name() == "Em7", "initial song");
+    for (int i = 0; i < kNumProgressions; ++i)
+    {
+        Song t; t.loadProgression (i);
+        for (int k = 0; k < t.count; ++k)
+        {
+            std::string expected = kProgressions[i].chords[k].name;
+            const auto got = t.blocks[(size_t) k].chord.name();
+            check (got.substr (got.size() - std::min<size_t> (got.size(), 2)) == expected.substr (expected.size() - std::min<size_t> (expected.size(), 2)),
+                   "chord name " + expected + " -> " + got);
+        }
+    }
+    // 位置をずらす: 重なった帯は削られる
+    Block b = s.blocks[1]; b.start = 14;
+    s.removeBlock (1); s.place (b);
+    check (s.blocks[0].length == 14 && s.blocks[1].start == 14, "push chord earlier");
+    int covered = 0;
+    for (int i = 0; i < s.count; ++i) covered += s.blocks[(size_t) i].length;
+    check (covered == 62, "gap stays where the chord was");
+    check (s.addBlock (0) >= 0 && s.count == 5, "add fills gap");
+    s.setBars (8);      check (s.totalSteps() == 128 && s.count == 10, "8 bars repeats");
+    s.setBars (2);      check (s.totalSteps() == 32 && s.blocks[(size_t) s.count - 1].start < 32, "2 bars trims");
+    s.setTimeSig (1);   check (s.totalSteps() == 24, "3/4");
+    s.setTimeSig (3);   check (s.totalSteps() == 40, "5/4");
+
+    Song r = Song::initial();
+    r.blocks[2].chord.toggleNote (71); r.blocks[0].chord.inversion = 2; r.blocks[0].chord.spread = 1;
+    Song back;
+    check (Song::fromText (r.toText(), back) && back.toText() == r.toText(), "save text round trip");
+    check (back.blocks[2].chord.name() == "Dm7*", "custom mark");
+    check (! Song::fromText ("garbage", back) && ! Song::fromText ("1 0 4", back), "bad text rejected");
+
+    for (int i = 0; i < r.count; ++i)
+    {
+        const auto ideas = ideasFor (r, i);
+        check (ideas.size() >= 4, "ideas for every chord");
+        for (const auto& idea : ideas)
+        {
+            Song t = r; applyIdea (t, i, idea);
+            check (t.count == r.count + idea.parts - 1, "apply idea " + idea.label);
+        }
+    }
+    // ずらしたコードは、升目が空でも頭で鳴る
+    Song q = Song::initial();
+    for (auto& l : q.lanes) l.fill (0);
+    Block c = q.blocks[1]; c.start = 13; q.place (c);
+    int hits = 0; Params p;
+    eventsAt (q, p, 13, [&] (const Event&) { ++hits; });
+    check (hits > 0, "pushed chord sounds");
+}
+
 int main (int argc, char** argv)
 {
     for (const auto& r : kRhythms)
         for (const char* row : { r.comp, r.bass, r.rim, r.shaker, r.kick })
-            check (std::strlen (row) == kPatternSteps, std::string ("row length: ") + r.name);
+            check (static_cast<int> (std::strlen (row)) == 2 * kStepsPerBar[r.timeSig], std::string ("row length: ") + r.name);
     check (static_cast<int> (kParams[p_progression].max) == kNumProgressions - 1, "progression range");
     check (static_cast<int> (kParams[p_rhythm].max) == kNumRhythms - 1, "rhythm range");
 
@@ -60,8 +114,9 @@ int main (int argc, char** argv)
     for (int pr = 0; pr < kNumProgressions; ++pr)
         for (int rh = 0; rh < kNumRhythms; ++rh)
         {
-            Engine e; Params p; p.progression = (float) pr; p.rhythm = (float) rh; p.play = 1;
-            e.prepare (48000); e.setParams (p); e.setTransport (0, false, 0);
+            Engine e; Params p; p.play = 1;
+            Song song; song.loadRhythm (rh); song.loadProgression (pr);
+            e.prepare (48000); e.setParams (p); e.setSong (song); e.setTransport (0, false, 0);
             const auto st = run (e, 8.5);
             loudest = std::max (loudest, st.peak);
             check (st.finite && st.peak < 0.99f && std::sqrt (st.sum / (double) st.n) > 0.01, "sound " + std::to_string (pr) + "/" + std::to_string (rh));
@@ -95,14 +150,43 @@ int main (int argc, char** argv)
         e.prepare (48000); e.setParams (p); e.setTransport (120, true, 0.03);
         check (run (e, 0.1).peak > 0.02f, "first beat not lost");
     }
+    // 楽器ごと: 自動伴奏だけでも、鍵盤でも鳴る。離すと消える
+    for (int inst = 0; inst < kNumInstruments; ++inst)
+    {
+        Engine e; Params p; p.keySound = (float) inst; p.keysOn = p.bassOn = p.percOn = 0;
+        e.prepare (48000); e.setParams (p); e.setTransport (0, false, 0);
+        e.noteOn (inst == kBass ? 40 : 64, 0.9f, 0, -1, inst);
+        const auto st = run (e, 0.3);
+        std::printf ("%-10s keys peak %.3f\n", kInstrumentNames[inst], st.peak);
+        check (st.finite && st.peak > 0.03f, std::string ("keys sound: ") + kInstrumentNames[inst]);
+        e.noteOff (inst == kBass ? 40 : 64);
+        run (e, 4);
+        check (run (e, 0.5).peak < 0.003f, std::string ("note ends: ") + kInstrumentNames[inst]);
+    }
+    for (auto field : { &Params::keysOn, &Params::vibesOn, &Params::marimbaOn, &Params::gtrOn, &Params::bassOn })
+    {
+        Engine e; Params p; p.keysOn = p.bassOn = p.percOn = 0; p.*field = 1; p.play = 1;
+        e.prepare (48000); e.setParams (p); e.setTransport (0, false, 0);
+        check (run (e, 4).peak > 0.03f, "auto part sounds");
+    }
+    {
+        Engine e; Params p; p.keysOn = p.vibesOn = p.marimbaOn = p.gtrOn = p.bassOn = p.percOn = p.volume = p.play = 1;
+        e.prepare (48000); e.setParams (p); e.setTransport (0, false, 0);
+        const auto st = run (e, 8);
+        std::printf ("full band peak %.2f\n", st.peak);
+        check (st.finite && st.peak < 0.99f, "full band");
+    }
+    testSongEditing();
     if (argc > 1)
     {
         std::vector<float> out;
         Engine e; e.prepare (48000);
-        const int songs[][2] = { { 0, 0 }, { 6, 4 } };
+        const int songs[][2] = { { 0, 0 }, { 21, 6 }, { 6, 14 } };
         for (auto& s : songs)
         {
-            Params p; p.progression = (float) s[0]; p.rhythm = (float) s[1]; p.play = 1;
+            Params p; p.play = 1;
+            Song song; song.loadRhythm (s[1]); song.loadProgression (s[0]); e.setSong (song);
+            p.vibesOn = s[0] != 0 ? 1.0f : 0.0f; p.gtrOn = s[0] != 6 ? 1.0f : 0.0f; p.marimbaOn = s[0] == 6 ? 1.0f : 0.0f;
             e.setParams (p); e.setTransport (s[1] == 4 ? 108 : 118, false, 0);
             run (e, s[1] == 4 ? 9.0 : 16.3, &out);
             p.play = 0; e.setParams (p); run (e, 1.5, &out);

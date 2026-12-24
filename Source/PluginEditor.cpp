@@ -1,79 +1,39 @@
 #include "PluginEditor.h"
 #include <BinaryData.h>
 
-// ───────── 色の一覧(色を変えたいときは、ここだけ直せば大丈夫です) ─────────
-namespace colour
-{
-const juce::Colour ink        { 0xff042f4d };   // 濃い文字
-const juce::Colour white      { 0xffffffff };
-const juce::Colour glow       { 0xff5ae1ff };   // 選択中の光
-const juce::Colour titleBlue  { 0xff012c55 };   // 題字のふち
-const juce::Colour glassTop   { 0xb8ffffff };   // 半透明の窓
-const juce::Colour glassLow   { 0x8cbee4ff };
-const juce::Colour glassEdge  { 0xa60a325a };
-const juce::Colour cardTop    { 0xffffffff };   // コードのカード
-const juce::Colour cardLow    { 0xffa9dbf8 };
-const juce::Colour onTop      { 0xfff4ffd2 };   // いま鳴っているカード
-const juce::Colour onLow      { 0xff7ccc1c };
-const juce::Colour dotOn      { 0xff10a6ea };
-const juce::Colour dotDeep    { 0xff04477f };
-const juce::Colour panelDark  { 0xff0a2c48 };   // テンポの表示窓
-const juce::Colour panelText  { 0xffbdf6ff };
-const juce::Colour learn      { 0xffff8a1f };   // MIDI LEARN の目印
-const juce::Colour orb[6]     { juce::Colour (0xff0a8fd8), juce::Colour (0xff0fb59a), juce::Colour (0xfff59a08),
-                                juce::Colour (0xffe4602f), juce::Colour (0xff6b5fe0), juce::Colour (0xff58b81a) };
-}
+using namespace ui;
 
 namespace
 {
 using Rect = juce::Rectangle<float>;
-
-juce::Font font (float size) { return juce::Font (juce::FontOptions ("Segoe UI", size, juce::Font::bold)); }
 
 // ── 画面の配置 ──
 const Rect kPlay   { 42, 479, 66, 66 };
 const Rect kTempo  { 122, 484, 118, 44 };
 const Rect kWindow { 26, 196, 590, 184 };
 const Rect kLearn  { 700, 22, 118, 30 };
+const Rect kTabPlay { 366, 16, 72, 28 };
+const Rect kTabEdit { 442, 16, 72, 28 };
+const Rect kMidi    { 528, 16, 140, 28 };
+// EDIT 画面では、題字の右に詰めて置く
+const Rect kTabPlayE { 230, 16, 72, 28 };
+const Rect kTabEditE { 306, 16, 72, 28 };
+const Rect kMidiE    { 810, 12, 132, 36 };
+const Rect kBarE     { 18, 584, 924, 48 };
+const Rect kPlayE    { 28, 589, 38, 38 };
+const Rect kTempoE   { 74, 589, 84, 38 };
+const Rect kPrevPage { 420, 352, 26, 16 };
+const Rect kNextPage { 560, 352, 26, 16 };
+Rect knobRect (int i, bool editing) { return editing ? Rect (170.0f + 108.0f * (float) i, 592, 32, 32) : Rect (268.0f + 92.0f * (float) i, 474, 50, 50); }
 const Rect kReset  { 826, 22, 108, 30 };
 const Rect kBuiltIn{ 122, 531, 118, 20 };
 
-struct Knob { int param; Rect area; };
-const Knob kKnobs[] = {
-    { mnm::p_sparkle, { 290, 474, 50, 50 } }, { mnm::p_water, { 397, 474, 50, 50 } }, { mnm::p_air,  { 504, 474, 50, 50 } },
-    { mnm::p_swing,   { 611, 474, 50, 50 } }, { mnm::p_room,  { 718, 474, 50, 50 } }, { mnm::p_volume, { 825, 474, 50, 50 } } };
+const int kKnobParam[7] = { mnm::p_sparkle, mnm::p_water, mnm::p_air, mnm::p_swing, mnm::p_human, mnm::p_room, mnm::p_volume };
 
 Rect orbRect (int i)  { return { 43.0f + 96.0f * (float) i, 98, 62, 62 }; }
+Rect nameRect (int i) { return { 34.0f + 96.0f * (float) i, 163, 80, 16 }; }
+const int kOrbParam[6] = { mnm::p_keysOn, mnm::p_vibesOn, mnm::p_marimbaOn, mnm::p_gtrOn, mnm::p_bassOn, mnm::p_percOn };
 Rect cardRect (int i) { return { 46.0f + 139.0f * (float) i, 236, 133, 66 }; }
-
-void gloss (juce::Graphics& g, Rect r, juce::Colour top, juce::Colour bottom, float corner)
-{
-    juce::ColourGradient grad (top, r.getX(), r.getY(), bottom.brighter (0.5f), r.getX(), r.getBottom(), false);
-    grad.addColour (0.48, top.interpolatedWith (bottom, 0.35f));
-    grad.addColour (0.52, bottom);
-    g.setGradientFill (grad);
-    g.fillRoundedRectangle (r, corner);
-}
-
-void glass (juce::Graphics& g, Rect r, float corner)
-{
-    juce::DropShadow (juce::Colour (0x66001e46), 16, { 0, 6 }).drawForRectangle (g, r.toNearestInt());
-    g.setGradientFill (juce::ColourGradient (colour::glassTop, r.getTopLeft(), colour::glassLow, r.getBottomRight(), false));
-    g.fillRoundedRectangle (r, corner);
-    g.setColour (colour::glassEdge); g.drawRoundedRectangle (r, corner, 1.0f);
-    g.setColour (colour::white.withAlpha (0.9f)); g.drawRoundedRectangle (r.reduced (1.5f), corner - 1.0f, 1.0f);
-}
-
-void outlined (juce::Graphics& g, const juce::String& text, Rect r, float size, juce::Colour fill, juce::Colour edge, juce::Justification just, float kerning = 0.0f)
-{
-    g.setFont (font (size).withExtraKerningFactor (kerning));
-    g.setColour (edge.withAlpha (0.55f));
-    for (int dx = -1; dx <= 1; ++dx)
-        for (int dy = -1; dy <= 2; ++dy)
-            g.drawText (text, r.translated ((float) dx, (float) dy), just, false);
-    g.setColour (fill);
-    g.drawText (text, r, just, false);
-}
 
 void orbIcon (juce::Graphics& g, int i, Rect r)
 {
@@ -113,7 +73,7 @@ struct Look : juce::LookAndFeel_V4
 };
 } // namespace
 
-MinamoView::MinamoView (MinamoProcessor& p) : processor (p)
+MinamoView::MinamoView (MinamoProcessor& p) : processor (p), editView (p)
 {
     background = juce::ImageCache::getFromMemory (BinaryData::bg_jpg, BinaryData::bg_jpgSize);
 
@@ -134,22 +94,49 @@ MinamoView::MinamoView (MinamoProcessor& p) : processor (p)
     addAndMakeVisible (rhythm);
     chordsLink = std::make_unique<juce::ComboBoxParameterAttachment> (*processor.state.getParameter ("progression"), chords);
     rhythmLink = std::make_unique<juce::ComboBoxParameterAttachment> (*processor.state.getParameter ("rhythm"), rhythm);
+    addChildComponent (editView);
     for (size_t i = 0; i < knobs.size(); ++i)
     {
-        auto& s = knobs[i];
-        s.setSliderStyle (juce::Slider::RotaryVerticalDrag);
-        s.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
-        s.setAlpha (0.0f);
-        s.setTitle (mnm::kParams[kKnobs[i].param].label);
-        s.setBounds (kKnobs[i].area.toNearestInt());
-        addAndMakeVisible (s);
-        knobLinks[i] = std::make_unique<juce::SliderParameterAttachment> (*processor.state.getParameter (mnm::kParams[kKnobs[i].param].id), s);
+        auto& k = knobs[i];
+        k.setSliderStyle (juce::Slider::RotaryVerticalDrag);
+        k.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+        k.setAlpha (0.0f);
+        k.setTitle (mnm::kParams[kKnobParam[i]].label);
+        addAndMakeVisible (k);
+        knobLinks[i] = std::make_unique<juce::SliderParameterAttachment> (*processor.state.getParameter (mnm::kParams[kKnobParam[i]].id), k);
     }
     setSize (960, 640);
+    setEditing (false);
     startTimerHz (30);
 }
 
-void MinamoView::timerCallback() { repaint(); }
+void MinamoView::setEditing (bool shouldEdit)
+{
+    editing = shouldEdit;
+    learning = false; processor.setLearnTarget (-1);
+    rhythm.setVisible (! editing);
+    if (editing) chords.setBounds (396, 16, 170, 28); else chords.setBounds (38, 201, 190, 22);
+    editView.setVisible (editing);
+    for (size_t i = 0; i < knobs.size(); ++i)
+    {
+        knobs[i].setBounds (knobRect ((int) i, editing).toNearestInt());
+        knobs[i].setInterceptsMouseClicks (true, false);
+        knobs[i].toFront (false);
+    }
+    chords.toFront (false);
+    repaint();
+}
+
+// PLAY 画面に出す4枚のコード(再生中は、鳴っている所を追いかける)
+int MinamoView::chordPage (const mnm::Song& song) const
+{
+    const int pages = juce::jmax (1, (song.count + 3) / 4);
+    const int step = processor.shownStep;
+    const int playing = step >= 0 ? song.blockAt (step) : -1;
+    return playing >= 0 ? playing / 4 : juce::jlimit (0, pages - 1, page);
+}
+
+void MinamoView::timerCallback() { if (editing) editView.refresh(); repaint(); }
 
 juce::String MinamoView::mappingText (int target) const
 {
@@ -168,103 +155,140 @@ void MinamoView::paint (juce::Graphics& g)
 {
     g.drawImage (background, getLocalBounds().toFloat());
 
+    const bool hostNow = processor.hostPlaying;
+    const bool playingNow = hostNow || processor.value (mnm::p_play) > 0.5f;
+    const double hostBpm = processor.hostTempo;
+    const juce::String bpmText = juce::String (juce::roundToInt (hostBpm > 0 ? hostBpm : (double) processor.value (mnm::p_tempo))) + " BPM";
+    auto drawPlay = [&] (Rect r)
+    {
+        juce::ColourGradient grad (juce::Colour (0xffaef4ff), r.getCentreX(), r.getBottom(), juce::Colour (0xff04356e), r.getCentreX(), r.getY(), false);
+        grad.addColour (0.5, playingNow ? juce::Colour (0xff58b81a) : juce::Colour (0xff1488e0));
+        g.setGradientFill (grad); g.fillEllipse (r);
+        g.setColour (colour::white); g.drawEllipse (r.reduced (1), 3);
+        const auto c = r.getCentre(); const float u = r.getWidth() / 66.0f;
+        if (playingNow) g.fillRect (Rect (c.x - 11 * u, c.y - 11 * u, 22 * u, 22 * u));
+        else { juce::Path t; t.addTriangle (c.x - 9 * u, c.y - 14 * u, c.x - 9 * u, c.y + 14 * u, c.x + 15 * u, c.y); g.fillPath (t); }
+        g.setColour (colour::white.withAlpha (0.4f)); g.fillEllipse (r.getX() + 10 * u, r.getY() + 4 * u, 46 * u, 22 * u);
+    };
+    auto drawKnobs = [&]
+    {
+        for (int i = 0; i < 7; ++i)
+        {
+            const auto r = knobRect (i, editing); const auto c = r.getCentre(); const float u = r.getWidth() / 50.0f;
+            const float angle = juce::MathConstants<float>::pi * (-0.75f + 1.5f * processor.value (kKnobParam[i]));
+            g.setColour (juce::Colour (0xff2c6f9e)); g.fillEllipse (r);
+            g.setColour (juce::Colour (0xffdff3ff)); g.fillEllipse (r.reduced (3 * u));
+            g.setColour (juce::Colour (0xffb4dcf4)); g.fillEllipse (r.reduced (6 * u));
+            g.setColour (colour::white); g.fillEllipse (r.getX() + 9 * u, r.getY() + 5 * u, r.getWidth() - 18 * u, 18 * u);
+            const Rect dot (c.x + 14 * u * std::sin (angle) - 4.5f * u, c.y - 14 * u * std::cos (angle) - 4.5f * u, 9 * u, 9 * u);
+            g.setColour (colour::glow); g.fillEllipse (dot);
+            g.setColour (colour::dotDeep); g.drawEllipse (dot, 1.5f);
+            const juce::String label (mnm::kParams[kKnobParam[i]].label);
+            if (editing) ui::text (g, label, { r.getRight() + 5, r.getY() + 7, 70, 18 }, 10);
+            else outlined (g, label, { r.getX() - 25, 529, 100, 18 }, 11, colour::ink, colour::white, juce::Justification::centred);
+        }
+    };
+
+    if (editing)
+    {
+        outlined (g, "MINAMO", { 20, 8, 210, 44 }, 36, colour::white, colour::titleBlue, juce::Justification::centredLeft, 0.08f);
+        ui::button (g, kTabPlayE, "PLAY");
+        ui::button (g, kTabEditE, "EDIT", true);
+        ui::button (g, kMidiE, "DRAG MIDI", true, 13, 18);
+        ui::glass (g, kBarE, 24);
+        drawPlay (kPlayE);
+        ui::text (g, bpmText, kTempoE, 13, juce::Justification::centred);
+        drawKnobs();
+        return;
+    }
+
+    ui::button (g, kTabPlay, "PLAY", true);
+    ui::button (g, kTabEdit, "EDIT");
+    ui::button (g, kMidi, "DRAG MIDI", false, 12, 14);
+
     outlined (g, "MINAMO", { 26, 12, 320, 52 }, 50, colour::white, colour::titleBlue, juce::Justification::centredLeft, 0.1f);
     outlined (g, "LOUNGE & BOSSA SYNTH", { 30, 66, 320, 18 }, 13, colour::white, colour::titleBlue, juce::Justification::centredLeft, 0.2f);
 
-    // 楽器の丸いボタン(このバージョンで音が出るのは E.PIANO と PERC)
-    const char* names[6] = { "E.PIANO", "VIBES", "MARIMBA", "NYLON GTR", "BASS", "PERC" };
+    // 楽器の丸いボタン: 丸を押すと自動伴奏の ON/OFF、名前を押すと鍵盤で弾く音になる
+    static const char* names[6] = { "E.PIANO", "VIBES", "MARIMBA", "NYLON GTR", "BASS", "PERC" };
+    const int keySound = juce::roundToInt (processor.value (mnm::p_keySound));
     for (int i = 0; i < 6; ++i)
     {
         const auto r = orbRect (i);
-        const bool available = i == 0 || i == 5;
-        const bool on = available && processor.value (i == 0 ? mnm::p_keysOn : mnm::p_percOn) > 0.5f;
+        const bool on = processor.value (kOrbParam[i]) > 0.5f;
         if (on)
             for (int k = 6; k > 0; --k) { g.setColour (colour::glow.withAlpha (0.12f)); g.fillEllipse (r.expanded ((float) k * 1.6f)); }
-        const auto base = available ? colour::orb[i] : colour::orb[i].withSaturation (0.3f);
+        const auto base = on ? colour::orb[i] : colour::orb[i].withSaturation (0.35f);
         juce::ColourGradient grad (base.brighter (1.4f), r.getCentreX(), r.getBottom(), base.darker (0.7f), r.getCentreX(), r.getY(), false);
         grad.addColour (0.5, base);
         g.setGradientFill (grad); g.fillEllipse (r);
         g.setColour (colour::white.withAlpha (on ? 1.0f : 0.8f)); g.drawEllipse (r, on ? 3.0f : 1.0f);
         orbIcon (g, i, r);
         g.setColour (colour::white.withAlpha (0.45f)); g.fillEllipse (r.getX() + 9, r.getY() + 3, r.getWidth() - 18, 23);
-        outlined (g, names[i], { r.getX() - 17, 164, 96, 16 }, 12, colour::white, colour::titleBlue, juce::Justification::centred);
-        outlined (g, available ? (on ? "ON" : "OFF") : "SOON", { r.getX() - 17, 179, 96, 13 }, 10, colour::white, colour::titleBlue, juce::Justification::centred);
+        const bool keys = i == keySound;
+        if (keys) { g.setColour (colour::panelDark.withAlpha (0.9f)); g.fillRoundedRectangle (nameRect (i), 8); }
+        outlined (g, names[i], nameRect (i), 12, colour::white, colour::titleBlue, juce::Justification::centred);
+        outlined (g, juce::String (on ? "AUTO ON" : "AUTO OFF") + (keys ? " / KEYS" : ""), { r.getX() - 17, 180, 96, 13 }, 10, colour::white, colour::titleBlue, juce::Justification::centred);
     }
 
     // 昔のパソコン風の窓
     glass (g, kWindow, 9);
     g.setColour (colour::white.withAlpha (0.88f)); g.fillRoundedRectangle ({ 34, 228, 574, 144 }, 3);
 
-    const int step = processor.shownStep, bar = processor.shownBar;
-    const auto& progression = mnm::kProgressions[juce::jlimit (0, mnm::kNumProgressions - 1, juce::roundToInt (processor.value (mnm::p_progression)))];
+    const int step = processor.shownStep;
+    const auto song = processor.getSong();
+    const int shownPage = chordPage (song);
+    const int playing = step >= 0 ? song.blockAt (step) : -1;
     for (int i = 0; i < 4; ++i)
     {
+        const int index = shownPage * 4 + i;
         const auto r = cardRect (i);
-        const bool on = bar == i;
+        const bool on = playing == index && index >= 0;
         gloss (g, r, on ? colour::onTop : colour::cardTop, on ? colour::onLow : colour::cardLow, 7);
         g.setColour (on ? colour::onLow.darker (0.5f) : colour::dotOn.darker (0.2f)); g.drawRoundedRectangle (r, 7, 1);
         g.setColour (colour::ink); g.setFont (font (24));
-        g.drawText (progression.chords[i].name, r, juce::Justification::centred, false);
+        if (index < song.count) g.drawFittedText (song.blocks[(size_t) index].chord.name(), r.toNearestInt().reduced (4, 0), juce::Justification::centred, 1, 0.6f);
     }
 
-    const auto& pattern = mnm::kRhythms[juce::jlimit (0, mnm::kNumRhythms - 1, juce::roundToInt (processor.value (mnm::p_rhythm)))];
-    const int barStart = step >= 16 ? 16 : 0;
-    for (int i = 0; i < 16; ++i)
+    const int perBar = song.stepsPerBar();
+    const int barStart = step >= 0 ? (step / perBar) * perBar : 0;
+    const float gap = 556.8f / (float) perBar;
+    for (int i = 0; i < perBar; ++i)
     {
-        const Rect r (49.0f + 34.8f * (float) i, 320, 26, 26);
-        const bool hit = pattern.rim[barStart + i] != '.';
-        const bool now = step >= 0 && step % 16 == i;
+        const float d = juce::jmin (26.0f, gap - 4.0f);
+        const Rect r (45.0f + gap * (float) i + (gap - d) * 0.5f, 333.0f - d * 0.5f, d, d);
+        const bool hit = song.lanes[mnm::laneRim][(size_t) (barStart + i)] != 0;
+        const bool now = step >= 0 && step % perBar == i;
         juce::ColourGradient grad (hit ? juce::Colour (0xffc4fbff) : colour::white, r.getCentreX(), r.getBottom(),
                                    hit ? colour::dotDeep : juce::Colour (0xff8fb4cc), r.getCentreX(), r.getY(), false);
         grad.addColour (0.5, hit ? colour::dotOn : juce::Colour (0xffd3e9f5));
         g.setGradientFill (grad); g.fillEllipse (r);
         if (now) { g.setColour (colour::onLow); g.drawEllipse (r.expanded (2), 3); }
     }
-    g.setColour (colour::ink); g.setFont (font (11));
-    g.drawText ("rim pattern  -  click a chord to hear it", Rect (46, 352, 400, 16), juce::Justification::centredLeft, false);
+    ui::text (g, juce::String (mnm::kTimeSigNames[song.timeSig]) + "  " + juce::String (song.bars) + " bars  -  click a chord to hear it", { 46, 352, 370, 16 }, 11);
+    if (song.count > 4)
+    {
+        ui::button (g, kPrevPage, "<", false, 11);
+        ui::text (g, juce::String (shownPage + 1) + " / " + juce::String ((song.count + 3) / 4), { 446, 352, 114, 16 }, 11, juce::Justification::centred);
+        ui::button (g, kNextPage, ">", false, 11);
+    }
 
     // 下の再生バー
     glass (g, { 26, 468, 908, 88 }, 12);
-    const bool host = processor.hostPlaying;
-    const bool playing = host || processor.value (mnm::p_play) > 0.5f;
-    {
-        juce::ColourGradient grad (juce::Colour (0xffaef4ff), kPlay.getCentreX(), kPlay.getBottom(), juce::Colour (0xff04356e), kPlay.getCentreX(), kPlay.getY(), false);
-        grad.addColour (0.5, playing ? juce::Colour (0xff58b81a) : juce::Colour (0xff1488e0));
-        g.setGradientFill (grad); g.fillEllipse (kPlay);
-        g.setColour (colour::white); g.drawEllipse (kPlay.reduced (1), 3);
-        const auto c = kPlay.getCentre();
-        if (playing) g.fillRect (Rect (c.x - 11, c.y - 11, 22, 22));
-        else { juce::Path t; t.addTriangle (c.x - 9, c.y - 14, c.x - 9, c.y + 14, c.x + 15, c.y); g.fillPath (t); }
-        g.setColour (colour::white.withAlpha (0.4f)); g.fillEllipse (kPlay.getX() + 10, kPlay.getY() + 4, 46, 22);
-    }
+    drawPlay (kPlay);
     g.setColour (colour::panelDark); g.fillRoundedRectangle (kTempo, 5);
     g.setColour (colour::white.withAlpha (0.9f)); g.drawRoundedRectangle (kTempo, 5, 1);
-    const double hostBpm = processor.hostTempo;
     g.setColour (colour::panelText); g.setFont (font (19));
-    g.drawText (juce::String (juce::roundToInt (hostBpm > 0 ? hostBpm : (double) processor.value (mnm::p_tempo))) + " BPM",
-                kTempo.withTrimmedBottom (14), juce::Justification::centred, false);
+    g.drawText (bpmText, kTempo.withTrimmedBottom (14), juce::Justification::centred, false);
     g.setFont (font (10));
-    g.drawText (hostBpm > 0 ? (host ? "DAW PLAYING" : "DAW TEMPO") : "DRAG TO CHANGE", kTempo.withTrimmedTop (27), juce::Justification::centred, false);
+    g.drawText (hostBpm > 0 ? (hostNow ? "DAW PLAYING" : "DAW TEMPO") : "DRAG TO CHANGE", kTempo.withTrimmedTop (27), juce::Justification::centred, false);
 
     const bool builtIn = processor.value (mnm::p_seqSound) > 0.5f;
     g.setColour (builtIn ? colour::dotOn : colour::white.withAlpha (0.85f)); g.fillRoundedRectangle (kBuiltIn, 10);
     g.setColour (builtIn ? colour::white : colour::ink); g.setFont (font (10));
     g.drawText (builtIn ? "BUILT-IN SOUND ON" : "BUILT-IN SOUND OFF", kBuiltIn, juce::Justification::centred, false);
 
-    for (const auto& k : kKnobs)
-    {
-        const auto r = k.area; const auto c = r.getCentre();
-        const float v = processor.value (k.param);
-        const float angle = juce::MathConstants<float>::pi * (-0.75f + 1.5f * v);
-        g.setColour (juce::Colour (0xff2c6f9e)); g.fillEllipse (r);
-        g.setColour (juce::Colour (0xffdff3ff)); g.fillEllipse (r.reduced (3));
-        g.setColour (juce::Colour (0xffb4dcf4)); g.fillEllipse (r.reduced (6));
-        g.setColour (colour::white); g.fillEllipse (r.getX() + 9, r.getY() + 5, r.getWidth() - 18, 18);
-        const Rect dot (c.x + 14 * std::sin (angle) - 4.5f, c.y - 14 * std::cos (angle) - 4.5f, 9, 9);
-        g.setColour (colour::glow); g.fillEllipse (dot);
-        g.setColour (colour::dotDeep); g.drawEllipse (dot, 1.5f);
-        outlined (g, mnm::kParams[k.param].label, { r.getX() - 25, 529, 100, 18 }, 11, colour::ink, colour::white, juce::Justification::centred);
-    }
+    drawKnobs();
 
     // MIDI LEARN
     for (auto [r, text, lit] : { std::tuple<Rect, const char*, bool> { kLearn, "MIDI LEARN", learning }, { kReset, "RESET MAP", false } })
@@ -296,7 +320,7 @@ void MinamoView::paint (juce::Graphics& g)
 
 void MinamoView::paintOverChildren (juce::Graphics& g)
 {
-    if (! learning) return;
+    if (! learning || editing) return;
     auto tag = [&] (Rect r, int target)
     {
         g.setColour (processor.getLearnTarget() == target ? colour::learn : colour::panelDark.withAlpha (0.92f));
@@ -304,8 +328,9 @@ void MinamoView::paintOverChildren (juce::Graphics& g)
         g.setColour (colour::white); g.setFont (font (11));
         g.drawText (mappingText (target), r, juce::Justification::centred, false);
     };
-    for (const auto& k : kKnobs) tag (k.area.withSizeKeepingCentre (56, 20), k.param);
-    for (int i = 0; i < 4; ++i) tag (cardRect (i).withSizeKeepingCentre (70, 20).translated (0, 22), kLearnAction + i);
+    for (int i = 0; i < 7; ++i) tag (knobRect (i, false).withSizeKeepingCentre (56, 20), kKnobParam[i]);
+    const int first = chordPage (processor.getSong()) * 4;
+    for (int i = 0; i < 4 && first + i < 8; ++i) tag (cardRect (i).withSizeKeepingCentre (70, 20).translated (0, 22), kLearnAction + actionOfChord (first + i));
     tag (kPlay.withSizeKeepingCentre (60, 20), kLearnAction + 4);
     outlined (g, "Click a knob, chord or PLAY, then move a knob / hit a pad. Right-click to remove.",
               { 26, 388, 590, 18 }, 12, colour::white, colour::titleBlue, juce::Justification::centredLeft);
@@ -344,6 +369,24 @@ void MinamoView::mouseDown (const juce::MouseEvent& e)
     const auto p = e.position;
     auto toggle = [&] (int param) { processor.setValue (param, processor.value (param) > 0.5f ? 0.0f : 1.0f); };
 
+    draggingMidi = false;
+    if (editing)
+    {
+        if (kTabPlayE.contains (p)) setEditing (false);
+        else if (kMidiE.contains (p)) draggingMidi = true;
+        else if (kPlayE.contains (p)) toggle (mnm::p_play);
+        else if (kTempoE.contains (p)) { draggingTempo = true; dragStartTempo = processor.value (mnm::p_tempo); }
+        return;
+    }
+    if (kTabEdit.contains (p)) { setEditing (true); return; }
+    if (kMidi.contains (p)) { draggingMidi = true; return; }
+    const auto song = processor.getSong();
+    if (song.count > 4 && (kPrevPage.contains (p) || kNextPage.contains (p)))
+    {
+        const int pages = (song.count + 3) / 4;
+        page = (chordPage (song) + (kNextPage.contains (p) ? 1 : pages - 1)) % pages;
+        return;
+    }
     if (kLearn.contains (p))
     {
         learning = ! learning; processor.setLearnTarget (-1);
@@ -351,13 +394,22 @@ void MinamoView::mouseDown (const juce::MouseEvent& e)
         return;
     }
     if (kReset.contains (p)) { processor.getMidiMap().clear(); processor.setLearnTarget (-1); return; }
-    for (const auto& k : kKnobs)
-        if (k.area.contains (p)) { learnClick (k.param, e); return; }
+    for (int i = 0; i < 7; ++i)
+        if (knobRect (i, false).contains (p)) { learnClick (kKnobParam[i], e); return; }
     for (int i = 0; i < 4; ++i)
-        if (cardRect (i).contains (p)) { if (! learnClick (kLearnAction + i, e)) processor.playChordFromUi (i); return; }
+        if (cardRect (i).contains (p))
+        {
+            const int index = chordPage (song) * 4 + i;
+            if (index < 8 && learnClick (kLearnAction + actionOfChord (index), e)) return;
+            if (index < song.count) processor.playChordFromUi (index);
+            return;
+        }
     if (kPlay.contains (p)) { if (! learnClick (kLearnAction + 4, e)) toggle (mnm::p_play); return; }
-    if (orbRect (0).contains (p)) { toggle (mnm::p_keysOn); return; }
-    if (orbRect (5).contains (p)) { toggle (mnm::p_percOn); return; }
+    for (int i = 0; i < 6; ++i)
+    {
+        if (orbRect (i).contains (p)) { toggle (kOrbParam[i]); return; }
+        if (i < 5 && nameRect (i).contains (p)) { processor.setValue (mnm::p_keySound, (float) i); return; }
+    }
     if (kBuiltIn.contains (p)) { toggle (mnm::p_seqSound); return; }
     if (kTempo.contains (p)) { draggingTempo = true; dragStartTempo = processor.value (mnm::p_tempo); return; }
     heldKey = noteAt (e.getPosition());
@@ -366,6 +418,11 @@ void MinamoView::mouseDown (const juce::MouseEvent& e)
 
 void MinamoView::mouseDrag (const juce::MouseEvent& e)
 {
+    if (draggingMidi)
+    {
+        if (e.getDistanceFromDragStart() > 6) { draggingMidi = false; ui::dragMidi (processor, *this); }
+        return;
+    }
     if (draggingTempo)
     {
         processor.setValue (mnm::p_tempo, juce::jlimit (60.0f, 200.0f, dragStartTempo - (float) e.getDistanceFromDragStartY() * 0.5f));

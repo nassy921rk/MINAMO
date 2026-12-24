@@ -13,12 +13,18 @@ namespace mnm
     X(room,        "ROOM",        0,  0.0f,   1.0f,   0.35f) \
     X(volume,      "VOLUME",      0,  0.0f,   1.0f,   0.75f) \
     X(tempo,       "TEMPO",       3, 60.0f, 200.0f, 118.0f)  \
-    X(progression, "CHORDS",      2,  0.0f,   8.0f,   0.0f)  \
-    X(rhythm,      "RHYTHM",      2,  0.0f,   5.0f,   0.0f)  \
+    X(progression, "CHORDS",      2,  0.0f,  26.0f,   0.0f)  \
+    X(rhythm,      "RHYTHM",      2,  0.0f,  17.0f,   0.0f)  \
     X(play,        "PLAY",        1,  0.0f,   1.0f,   0.0f)  \
-    X(keysOn,      "AUTO E.PIANO",1,  0.0f,   1.0f,   1.0f)  \
+    X(keysOn,      "E.PIANO",     1,  0.0f,   1.0f,   1.0f)  \
     X(percOn,      "PERC",        1,  0.0f,   1.0f,   1.0f)  \
-    X(seqSound,    "BUILT-IN",    1,  0.0f,   1.0f,   1.0f)
+    X(seqSound,    "BUILT-IN",    1,  0.0f,   1.0f,   1.0f)  \
+    X(vibesOn,     "VIBES",       1,  0.0f,   1.0f,   0.0f)  \
+    X(marimbaOn,   "MARIMBA",     1,  0.0f,   1.0f,   0.0f)  \
+    X(gtrOn,       "NYLON GTR",   1,  0.0f,   1.0f,   0.0f)  \
+    X(bassOn,      "BASS",        1,  0.0f,   1.0f,   1.0f)  \
+    X(keySound,    "KEY SOUND",   2,  0.0f,   4.0f,   0.0f)  \
+    X(human,       "HUMAN",       0,  0.0f,   1.0f,   0.2f)
 
 struct Params
 {
