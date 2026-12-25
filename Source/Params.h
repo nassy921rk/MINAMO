@@ -24,7 +24,8 @@ namespace mnm
     X(gtrOn,       "NYLON GTR",   1,  0.0f,   1.0f,   0.0f)  \
     X(bassOn,      "BASS",        1,  0.0f,   1.0f,   1.0f)  \
     X(keySound,    "KEY SOUND",   2,  0.0f,   4.0f,   0.0f)  \
-    X(human,       "HUMAN",       0,  0.0f,   1.0f,   0.2f)
+    X(human,       "HUMAN",       0,  0.0f,   1.0f,   0.2f)  \
+    X(key,         "KEY",         2,  0.0f,  12.0f,   0.0f)
 
 struct Params
 {

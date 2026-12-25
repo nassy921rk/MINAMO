@@ -24,8 +24,8 @@ private:
 
     MinamoProcessor& processor;
     juce::Image background;
-    juce::ComboBox chords, rhythm;
-    std::unique_ptr<juce::ComboBoxParameterAttachment> chordsLink, rhythmLink;
+    juce::ComboBox chords, rhythm, keyBox;
+    std::unique_ptr<juce::ComboBoxParameterAttachment> chordsLink, rhythmLink, keyLink;
     std::array<juce::Slider, 7> knobs;               // 絵は自分で描くので、透明にして操作だけ受け持つ
     std::array<std::unique_ptr<juce::SliderParameterAttachment>, 7> knobLinks;
     EditView editView;

@@ -15,7 +15,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout MinamoProcessor::createLayou
         else if (info.kind == 2)
         {
             juce::StringArray names;
-            if (key == "keySound")    for (const auto* n : mnm::kInstrumentNames) names.add (n);
+            if (key == "key")         { names.add ("Original"); for (const auto* n : mnm::kKeyNames) names.add (n); }
+            else if (key == "keySound")    for (const auto* n : mnm::kInstrumentNames) names.add (n);
             else if (key == "progression") for (const auto& p : mnm::kProgressions) names.add (p.name);
             else                      for (const auto& r : mnm::kRhythms) names.add (r.name);
             layout.add (std::make_unique<juce::AudioParameterChoice> (id, name, names, (int) info.def));
@@ -65,6 +66,8 @@ void MinamoProcessor::syncPresets()
 {
     const int r = juce::roundToInt (value (mnm::p_rhythm));
     const int p = juce::roundToInt (value (mnm::p_progression));
+    const int k = juce::roundToInt (value (mnm::p_key));
+    if (k != song.keyChoice)   { song.setKey (k);          ++songVersion; }
     if (r != song.rhythm)      { song.loadRhythm (r);      ++songVersion; }
     if (p != song.progression) { song.loadProgression (p); ++songVersion; }
 }
@@ -82,6 +85,7 @@ void MinamoProcessor::setSong (const mnm::Song& s)
     song = s;
     ++songVersion;
     // 「元に戻す」などで一覧の番号が変わるときは、つまみの側も合わせる
+    if (juce::roundToInt (value (mnm::p_key)) != s.keyChoice)          setValue (mnm::p_key, (float) s.keyChoice);
     if (juce::roundToInt (value (mnm::p_rhythm)) != s.rhythm)           setValue (mnm::p_rhythm, (float) s.rhythm);
     if (juce::roundToInt (value (mnm::p_progression)) != s.progression) setValue (mnm::p_progression, (float) s.progression);
 }

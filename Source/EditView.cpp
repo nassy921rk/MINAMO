@@ -43,6 +43,10 @@ EditView::EditView (MinamoProcessor& p) : processor (p), song (p.getSong()), las
     int id = 1;
     for (const auto& r : mnm::kRhythms) rhythm.addItem (r.name, id++);
 
+    ui::fillKeyBox (keyBox);
+    keyBox.setBounds (300, 63, 160, 20);
+    addAndMakeVisible (keyBox);
+    keyLink = std::make_unique<juce::ComboBoxParameterAttachment> (*processor.state.getParameter ("key"), keyBox);
     sig.setBounds (574, 16, 70, 28); bars.setBounds (650, 16, 82, 28);
     rhythm.setBounds (470, 63, 170, 20); snapBox.setBounds (692, 63, 118, 20);
     for (auto* c : { &sig, &bars, &rhythm, &snapBox }) addAndMakeVisible (*c);
@@ -85,12 +89,13 @@ void EditView::undo()
 
 void EditView::refresh()
 {
-    if (seenVersion != processor.getSongVersion() || processor.getSong().progression != song.progression || processor.getSong().rhythm != song.rhythm)
+    if (seenVersion != processor.getSongVersion() || processor.getSong().progression != song.progression || processor.getSong().keyChoice != song.keyChoice || processor.getSong().rhythm != song.rhythm)
     {
         song = processor.getSong();
         // 一覧から別の進行・リズムを選んだときも、元に戻せるようにする
-        if (song.progression != lastSeen.progression || song.rhythm != lastSeen.rhythm) pushUndo (lastSeen);
+        if (song.progression != lastSeen.progression || song.rhythm != lastSeen.rhythm || song.keyChoice != lastSeen.keyChoice) pushUndo (lastSeen);
         lastSeen = song;
+        ui::showKey (keyBox, song);
         seenVersion = processor.getSongVersion();
         selected = juce::jlimit (0, juce::jmax (0, song.count - 1), selected);
         ideas = mnm::ideasFor (song, selected);
@@ -118,7 +123,7 @@ void EditView::paint (juce::Graphics& g)
     ui::glass (g, kTimeline, 10); ui::glass (g, kEdit, 10); ui::glass (g, kIdeas, 10);
 
     // ── タイムライン ──
-    ui::text (g, "CHORDS - drag to move, pull the edge to stretch", { 30, 64, 420, 18 }, 12);
+    ui::text (g, "CHORDS - drag to move / stretch", { 30, 64, 265, 18 }, 12);
     ui::button (g, kAdd, "+ ADD CHORD", false, 11);
     const int perBar = song.stepsPerBar();
     const float sw = stepWidth();

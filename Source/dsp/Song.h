@@ -97,6 +97,8 @@ struct Block { int start = 0, length = 16; ChordData chord; };
 struct Song
 {
     int timeSig = 0, bars = 4, progression = 0, rhythm = 0;
+    int keyChoice = 0;   // 0=ORIGINAL(進行そのままのキー) 1〜12=C〜B
+    int shift = 0;       // もとのキーから何半音ずらしているか(-5〜+6)
     int count = 0;
     std::array<Block, kMaxBlocks> blocks {};
     std::array<std::array<std::uint8_t, kMaxSteps>, kNumLanes> lanes {};   // 0=なし 1=弱 2=ふつう 3=強
@@ -210,6 +212,27 @@ struct Song
         sort();
     }
 
+    int nativeKey() const  { return kProgressionKeys[std::clamp (progression, 0, kNumProgressions - 1)]; }
+    int currentKey() const { return pc (nativeKey() + shift); }
+
+    // すべてのコードをまとめて移調する。もとのキーからの差で管理するので、何度変えても音がずれていかない
+    void setKey (int choice)
+    {
+        keyChoice = std::clamp (choice, 0, 12);
+        int target = keyChoice == 0 ? 0 : pc (keyChoice - 1 - nativeKey());
+        if (target > 6) target -= 12;
+        const int d = target - shift;
+        shift = target;
+        if (d == 0) return;
+        for (int i = 0; i < count; ++i)
+        {
+            auto& c = blocks[(size_t) i].chord;
+            c.root = pc (c.root + d);
+            c.bass = 36 + pc (c.bass + d);
+            for (int k = 0; k < c.count; ++k) c.base[(size_t) k] += d;
+        }
+    }
+
     void loadRhythm (int index)
     {
         rhythm = std::clamp (index, 0, kNumRhythms - 1);
@@ -247,6 +270,8 @@ struct Song
             for (int k = 0; k < 4; ++k) b.chord.base[(size_t) k] = src.notes[k];
             append (b);
         }
+        shift = 0;
+        setKey (keyChoice);   // 選んでいるキーに合わせる
     }
 
     static Song initial()
@@ -260,9 +285,9 @@ struct Song
     // ── 保存用の文字列 ──
     std::string toText() const
     {
-        std::string t = "1";
+        std::string t = "2";
         auto put = [&t] (int v) { t += ' '; t += std::to_string (v); };
-        for (int v : { timeSig, bars, progression, rhythm, count }) put (v);
+        for (int v : { timeSig, bars, progression, rhythm, keyChoice, shift, count }) put (v);
         for (int i = 0; i < count; ++i)
         {
             const auto& b = blocks[(size_t) i]; const auto& c = b.chord;
@@ -287,10 +312,12 @@ struct Song
             p = end;
             return static_cast<int> (std::clamp (v, static_cast<long> (lo), static_cast<long> (hi)));
         };
-        if (get (0, 99) != 1) return false;
+        const int version = get (0, 99);
+        if (version != 1 && version != 2) return false;
         Song s;
         s.timeSig = get (0, kNumTimeSigs - 1); s.bars = get (1, 8);
         s.progression = get (0, kNumProgressions - 1); s.rhythm = get (0, kNumRhythms - 1);
+        if (version >= 2) { s.keyChoice = get (0, 12); s.shift = get (-5, 6); }
         const int n = get (0, kMaxBlocks);
         for (int i = 0; i < n && ok; ++i)
         {

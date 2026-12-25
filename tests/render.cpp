@@ -101,6 +101,30 @@ static void testSongEditing()
     check (hits > 0, "pushed chord sounds");
 }
 
+static void testKeys()
+{
+    Song s = Song::initial();
+    const auto original = s.toText();
+    s.setKey (3);   // D
+    check (s.blocks[0].chord.name() == "Gmaj7" && s.blocks[1].chord.name() == "F#m7", "transpose to D");
+    for (int k = 1; k <= 12; ++k) s.setKey (k);
+    s.setKey (0);
+    check (s.toText() == original, "back to original without drift");
+    s.setKey (6);   // F
+    s.loadProgression (7);
+    check (s.currentKey() == 5 && s.blocks[0].chord.name() == "Fmaj7", "preset loads in chosen key");
+    Song back;
+    check (Song::fromText (s.toText(), back) && back.toText() == s.toText() && back.keyChoice == 6, "key saved");
+    Song old;
+    check (Song::fromText ("1 0 1 0 0 0 0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", old) && old.keyChoice == 0, "old save readable");
+    for (int i = 0; i < kNumProgressions; ++i)
+        for (int k = 1; k <= 12; ++k)
+        {
+            Song t; t.setKey (k); t.loadProgression (i);
+            check (t.currentKey() == k - 1, "key " + std::to_string (i));
+        }
+}
+
 int main (int argc, char** argv)
 {
     for (const auto& r : kRhythms)
@@ -177,6 +201,7 @@ int main (int argc, char** argv)
         check (st.finite && st.peak < 0.99f, "full band");
     }
     testSongEditing();
+    testKeys();
     if (argc > 1)
     {
         std::vector<float> out;

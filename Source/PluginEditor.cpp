@@ -87,6 +87,10 @@ MinamoView::MinamoView (MinamoProcessor& p) : processor (p), editView (p)
     id = 1;
     for (const auto& r : mnm::kRhythms) rhythm.addItem (r.name, id++);
 
+    fillKeyBox (keyBox);
+    keyBox.setBounds (404, 201, 160, 22);
+    addAndMakeVisible (keyBox);
+    keyLink = std::make_unique<juce::ComboBoxParameterAttachment> (*processor.state.getParameter ("key"), keyBox);
     chords.setBounds (38, 201, 190, 22);
     rhythm.setBounds (236, 201, 160, 22);
     chords.setTitle ("Chords"); rhythm.setTitle ("Rhythm");
@@ -115,6 +119,7 @@ void MinamoView::setEditing (bool shouldEdit)
     editing = shouldEdit;
     learning = false; processor.setLearnTarget (-1);
     rhythm.setVisible (! editing);
+    keyBox.setVisible (! editing);
     if (editing) chords.setBounds (396, 16, 170, 28); else chords.setBounds (38, 201, 190, 22);
     editView.setVisible (editing);
     for (size_t i = 0; i < knobs.size(); ++i)
@@ -237,6 +242,7 @@ void MinamoView::paint (juce::Graphics& g)
 
     const int step = processor.shownStep;
     const auto song = processor.getSong();
+    showKey (keyBox, song);
     const int shownPage = chordPage (song);
     const int playing = step >= 0 ? song.blockAt (step) : -1;
     for (int i = 0; i < 4; ++i)

@@ -78,6 +78,22 @@ inline void outlined (juce::Graphics& g, const juce::String& t, Rect r, float si
     g.drawText (t, r, just, false);
 }
 
+inline void fillKeyBox (juce::ComboBox& box)
+{
+    box.addItem ("Key: Original", 1);
+    for (int i = 0; i < 12; ++i) box.addItem (juce::String ("Key: ") + mnm::kKeyNames[i], i + 2);
+    box.setTitle ("Key");
+}
+
+// 「Original」のときは、いま何のキーかも出す
+inline void showKey (juce::ComboBox& box, const mnm::Song& song)
+{
+    const juce::String text = "Key: Original (" + juce::String (mnm::kKeyNames[song.currentKey()]).upToFirstOccurrenceOf (" ", false, false) + ")";
+    if (box.getItemText (0) == text) return;
+    box.changeItemText (1, text);
+    if (box.getSelectedId() == 1) { box.setSelectedId (0, juce::dontSendNotification); box.setSelectedId (1, juce::dontSendNotification); }
+}
+
 inline void dragMidi (MinamoProcessor& p, juce::Component& source)
 {
     const auto file = p.exportMidi (juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("MINAMO"));

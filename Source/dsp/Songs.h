@@ -39,6 +39,14 @@ inline constexpr Progression kProgressions[] =
 };
 inline constexpr int kNumProgressions = static_cast<int> (sizeof (kProgressions) / sizeof (kProgressions[0]));
 
+// それぞれの進行がもともと何のキーか(上の一覧と同じ順)。0=C, 1=Db … 11=B
+inline constexpr int kProgressionKeys[] = { 0, 0, 7, 5, 3, 5, 0, 9, 10,  0, 5, 7,  8, 0, 0,  0, 5, 11,  8, 2, 0,  0, 0, 10, 0, 2, 3 };
+static_assert (sizeof (kProgressionKeys) / sizeof (int) == kNumProgressions, "key list");
+
+// 画面の一覧(長調 / 同じ音を使う短調)
+inline constexpr const char* kKeyNames[12] = { "C / Am", "Db / Bbm", "D / Bm", "Eb / Cm", "E / C#m", "F / Dm",
+                                               "F# / D#m", "G / Em", "Ab / Fm", "A / F#m", "Bb / Gm", "B / G#m" };
+
 // 2小節ぶん(16分音符)。拍子: 0=4/4(1小節16) 1=3/4(12) 2=6/8(12) 3=5/4(20)。 x=ふつう X=強め o=弱め .=なし
 //   comp は左右の手の伴奏(長さは次の音まで)、bass はエレピの低音
 struct Rhythm { const char* name; int timeSig; const char* comp; const char* bass; const char* rim; const char* shaker; const char* kick; };

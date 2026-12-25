@@ -37,6 +37,6 @@ private:
     Drag drag = Drag::none;
     int dragBlock = -1, grabStep = 0, paintLane = 0, paintValue = 0;
 
-    juce::ComboBox sig, bars, snapBox, rhythm;
-    std::unique_ptr<juce::ComboBoxParameterAttachment> rhythmLink;
+    juce::ComboBox sig, bars, snapBox, rhythm, keyBox;
+    std::unique_ptr<juce::ComboBoxParameterAttachment> rhythmLink, keyLink;
 };
