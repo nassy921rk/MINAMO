@@ -7,6 +7,7 @@ namespace
 // ── 配置 ──
 constexpr float kLineX = 92, kLineW = 838, kChordY = 102, kChordH = 56, kLaneY = 166, kLaneGap = 26, kLaneH = 22;
 const Rect kTimeline { 18, 58, 924, 270 }, kEdit { 18, 338, 560, 236 }, kIdeas { 588, 338, 354, 236 };
+const Rect kPartA { 28, 63, 30, 20 }, kPartB { 62, 63, 30, 20 }, kCopy { 647, 63, 40, 20 };
 const Rect kUndo { 740, 16, 62, 28 }, kAdd { 818, 63, 112, 20 }, kDelete { 470, 554, 92, 18 };
 
 Rect rootRect (int i)    { return { 32.0f + 44.0f * (float) i, 368, 40, 24 }; }
@@ -47,6 +48,10 @@ EditView::EditView (MinamoProcessor& p) : processor (p), song (p.getSong()), las
     keyBox.setBounds (300, 63, 160, 20);
     addAndMakeVisible (keyBox);
     keyLink = std::make_unique<juce::ComboBoxParameterAttachment> (*processor.state.getParameter ("key"), keyBox);
+    ui::fillArpBox (arpBox);
+    arpBox.setBounds (98, 63, 194, 20);
+    addAndMakeVisible (arpBox);
+    arpLink = std::make_unique<juce::ComboBoxParameterAttachment> (*processor.state.getParameter ("arp"), arpBox);
     sig.setBounds (574, 16, 70, 28); bars.setBounds (650, 16, 82, 28);
     rhythm.setBounds (470, 63, 170, 20); snapBox.setBounds (692, 63, 118, 20);
     for (auto* c : { &sig, &bars, &rhythm, &snapBox }) addAndMakeVisible (*c);
@@ -89,11 +94,16 @@ void EditView::undo()
 
 void EditView::refresh()
 {
-    if (seenVersion != processor.getSongVersion() || processor.getSong().progression != song.progression || processor.getSong().keyChoice != song.keyChoice || processor.getSong().rhythm != song.rhythm)
+    const int part = processor.getEditPart(), loads = processor.loadCount;
+    const bool switched = part != seenPart || loads != seenLoad;   // A/B の切り替えや、曲の読み込み
+    const auto latest = processor.getSong();
+    if (switched || seenVersion != processor.getSongVersion() || latest.progression != song.progression || latest.keyChoice != song.keyChoice || latest.rhythm != song.rhythm)
     {
-        song = processor.getSong();
+        song = latest;
         // 一覧から別の進行・リズムを選んだときも、元に戻せるようにする
-        if (song.progression != lastSeen.progression || song.rhythm != lastSeen.rhythm || song.keyChoice != lastSeen.keyChoice) pushUndo (lastSeen);
+        if (switched) { history.clear(); selected = 0; confirmCopy = false; }
+        else if (song.progression != lastSeen.progression || song.rhythm != lastSeen.rhythm || song.keyChoice != lastSeen.keyChoice) pushUndo (lastSeen);
+        seenPart = part; seenLoad = loads;
         lastSeen = song;
         ui::showKey (keyBox, song);
         seenVersion = processor.getSongVersion();
@@ -123,7 +133,10 @@ void EditView::paint (juce::Graphics& g)
     ui::glass (g, kTimeline, 10); ui::glass (g, kEdit, 10); ui::glass (g, kIdeas, 10);
 
     // ── タイムライン ──
-    ui::text (g, "CHORDS - drag to move / stretch", { 30, 64, 265, 18 }, 12);
+    const int part = processor.getEditPart();
+    ui::button (g, kPartA, "A", part == 0, 13);
+    ui::button (g, kPartB, "B", part == 1, 13);
+    ui::button (g, kCopy, confirmCopy ? "OK?" : (part == 0 ? "A>B" : "B>A"), confirmCopy, 11);
     ui::button (g, kAdd, "+ ADD CHORD", false, 11);
     const int perBar = song.stepsPerBar();
     const float sw = stepWidth();
@@ -153,6 +166,11 @@ void EditView::paint (juce::Graphics& g)
         g.setColour (colour::lane[lane].withAlpha (on ? 1.0f : 0.3f)); g.fillEllipse (28, y + 7, 8, 8);
         g.setColour (colour::ink.withAlpha (on ? 1.0f : 0.4f)); g.setFont (ui::font (10));
         g.drawText (mnm::kLaneNames[lane], Rect (39, y, 52, kLaneH), juce::Justification::centredLeft, false);
+        if (lane == mnm::laneKeys && arpOn())
+        {
+            drawArp (g, y, on);
+            continue;
+        }
         for (int s = 0; s < song.totalSteps(); ++s)
         {
             const int v = song.lanes[(size_t) lane][(size_t) s];
@@ -222,6 +240,28 @@ void EditView::paint (juce::Graphics& g)
     }
 }
 
+bool EditView::arpOn() const { return processor.value (mnm::p_arp) > 0.5f; }
+
+// アルペジオが ON のときの E.PIANO の段: 鳴る音を、高さ順の点で表示する
+void EditView::drawArp (juce::Graphics& g, float y, bool on)
+{
+    g.setColour (colour::white.withAlpha (0.75f));
+    g.fillRoundedRectangle ({ kLineX + 0.8f, y, kLineW - 1.6f, kLaneH }, 5);
+    mnm::Params p;
+    for (int i = 0; i < mnm::kNumParams; ++i) p.*(mnm::kParams[i].field) = processor.value (i);
+    p.keysOn = p.bassOn = 1; p.percOn = p.gtrOn = p.vibesOn = p.marimbaOn = 0;
+    const float sw = stepWidth();
+    g.setColour (colour::lane[mnm::laneKeys].withMultipliedAlpha (on ? 1.0f : 0.25f));
+    for (int s = 0; s < song.totalSteps(); ++s)
+        mnm::eventsAt (song, p, s, [&] (const mnm::Event& e)
+        {
+            if (e.inst != mnm::kEPiano) return;
+            const float x = kLineX + sw * ((float) s + e.delay);
+            const float h = juce::jlimit (0.0f, 1.0f, (float) (e.note - 52) / 48.0f);
+            g.fillRoundedRectangle (x + 0.5f, y + (kLaneH - 4.0f) * (1.0f - h), juce::jmax (2.0f, sw * juce::jmin (e.length, 1.0f) - 1.0f), 4.0f, 2.0f);
+        });
+}
+
 bool EditView::hitTest (int x, int y)
 {
     const juce::Point<float> p ((float) x, (float) y);
@@ -246,6 +286,15 @@ void EditView::mouseDown (const juce::MouseEvent& e)
     const auto p = e.position;
     drag = Drag::none;
     song = processor.getSong();
+    if (! kCopy.contains (p)) confirmCopy = false;
+    if (kPartA.contains (p) || kPartB.contains (p)) { processor.setEditPart (kPartA.contains (p) ? 0 : 1); refresh(); return; }
+    if (kCopy.contains (p))
+    {
+        if (confirmCopy) processor.copyPartToOther();   // 2回押して実行
+        confirmCopy = ! confirmCopy;
+        repaint();
+        return;
+    }
     if (kUndo.contains (p)) { undo(); return; }
     if (kAdd.contains (p)) { edit ([this] (mnm::Song& s) { selected = juce::jmax (0, s.addBlock (selected)); }); return; }
 
@@ -272,6 +321,7 @@ void EditView::mouseDown (const juce::MouseEvent& e)
         if (p.y < y || p.y >= y + kLaneH) continue;
         if (p.x < kLineX) { processor.setValue (kLaneParam[lane], processor.value (kLaneParam[lane]) > 0.5f ? 0.0f : 1.0f); return; }
         if (p.x >= kLineX + kLineW) return;
+        if (lane == mnm::laneKeys && arpOn()) return;   // アルペジオ中は、この段は使わない
         const int s = stepAt (p.x);
         const int now = song.lanes[(size_t) lane][(size_t) s];
         paintLane = lane;

@@ -37,8 +37,21 @@ public:
     void playChordFromUi (int index) { if (index >= 0 && index < 32) uiChords.fetch_or (1u << index); }
 
     // 曲(コードの帯とリズム)。画面と音の両方が使うので、写しを受け渡す
-    mnm::Song getSong();
+    mnm::Song getSong();                    // 編集中の部(A か B)
     void setSong (const mnm::Song&);
+    mnm::Parts getParts();
+    void setEditPart (int);                 // A/B の切り替え(画面から)
+    int getEditPart() const { return editPart.load(); }
+    void copyPartToOther();
+    std::atomic<int> playingPart { -1 }, loadCount { 0 };   // loadCount: 曲を丸ごと読み込んだ回数
+
+    // 自分の曲の保存(1曲 = 1ファイル)
+    juce::File songFolder;
+    juce::StringArray savedSongs() const;
+    juce::File songFile (const juce::String& name) const;
+    bool saveSong (const juce::String& name);
+    bool loadSong (const juce::String& name);
+    bool deleteSong (const juce::String& name);
     int getSongVersion() const { return songVersion.load(); }
     juce::File exportMidi (const juce::File& folder);     // MIDI ドラッグ用
     void setLearnTarget (int t) { learnTarget = t; }
@@ -58,9 +71,13 @@ private:
     void handleAsyncUpdate() override;
     void syncPresets();   // 一覧(進行・リズム)が変わっていたら読み込む。songLock を持って呼ぶ
     mnm::Params currentParams() const;
+    juce::ValueTree makeState();
+    bool readParts (const juce::ValueTree&);
+    mnm::Song& current() { return parts[(size_t) editPart.load()]; }
 
     juce::CriticalSection songLock;
-    mnm::Song song = mnm::Song::initial();
+    mnm::Parts parts = mnm::initialParts();
+    std::atomic<int> editPart { 0 };
     std::atomic<int> songVersion { 1 };
     int engineVersion = 0;
 

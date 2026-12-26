@@ -341,6 +341,53 @@ struct Song
     }
 };
 
+// ── A/B の2部構成 ──
+inline constexpr int kNumParts = 2;
+using Parts = std::array<Song, kNumParts>;
+struct Form { const char* name; const char* order; };   // order が空なら、いま編集している方だけをくり返す
+inline constexpr Form kForms[] =
+{
+    { "Loop this part", "" }, { "A - B", "AB" }, { "A - A - B - B", "AABB" }, { "A - A - B - A", "AABA" },
+    { "A - A - A - B", "AAAB" }, { "A - B - B - A", "ABBA" },
+};
+inline constexpr int kNumForms = static_cast<int> (sizeof (kForms) / sizeof (kForms[0]));
+
+// 演奏される順の並び(0=A, 1=B)
+inline int formSections (int form, int editPart, std::array<int, 8>& out)
+{
+    const char* order = kForms[std::clamp (form, 0, kNumForms - 1)].order;
+    if (*order == 0) { out[0] = editPart; return 1; }
+    int n = 0;
+    for (; order[n] != 0 && n < 8; ++n) out[(size_t) n] = order[n] - 'A';
+    return n;
+}
+
+struct Where { int part = 0, step = 0; };
+
+// 通しで数えた升目が、どちらの何番目か
+inline Where locate (const Parts& parts, int form, int editPart, long step)
+{
+    std::array<int, 8> order {};
+    const int n = formSections (form, editPart, order);
+    long total = 0;
+    for (int i = 0; i < n; ++i) total += parts[(size_t) order[(size_t) i]].totalSteps();
+    long s = step % total;
+    for (int i = 0; i < n; ++i)
+    {
+        const int len = parts[(size_t) order[(size_t) i]].totalSteps();
+        if (s < len) return { order[(size_t) i], static_cast<int> (s) };
+        s -= len;
+    }
+    return { editPart, 0 };
+}
+
+inline Parts initialParts()
+{
+    Parts p { Song::initial(), Song::initial() };
+    p[1].loadProgression (1);
+    return p;
+}
+
 // ── おしゃれコードの提案 ──
 struct Idea { std::string label, why; int parts = 1; std::array<ChordData, 2> chord {}; };
 

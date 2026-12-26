@@ -125,6 +125,103 @@ static void testKeys()
         }
 }
 
+static void testArp()
+{
+    check (static_cast<int> (kParams[p_arp].max) == kNumArps - 1, "arp range");
+    check (static_cast<int> (kParams[p_arpRate].max) == kNumArpRates - 1, "arp rate range");
+    const std::array<int, kMaxNotes> chord { 52, 55, 59, 62 };
+    Params p; p.bassOn = p.percOn = 0; p.arp = 1; p.arpRate = 3;
+    check (arpTick (1, 1, chord, 4, 0).note[0] == 52 && arpTick (1, 1, chord, 4, 3).note[0] == 62 && arpTick (1, 2, chord, 4, 4).note[0] == 64, "arp up");
+    check (arpTick (3, 1, chord, 4, 4).note[0] == 59, "arp up down");
+
+    float loudest = 0;
+    Song song = Song::initial(), waltz; waltz.loadRhythm (14); waltz.loadProgression (22);
+    for (int a = 1; a < kNumArps; ++a)
+        for (int rate = 0; rate < kNumArpRates; ++rate)
+            for (int range = 0; range < kNumArpRanges; ++range)
+                for (const Song* s : { &song, &waltz })
+                {
+                    p.arp = (float) a; p.arpRate = (float) rate; p.arpRange = (float) range; p.arpHold = range * 0.5f;
+                    int notes = 0; bool good = true;
+                    std::array<double, 128> busy {};
+                    for (int step = 0; step < s->totalSteps(); ++step)
+                        eventsAt (*s, p, step, [&] (const Event& e)
+                        {
+                            ++notes;
+                            const double start = step + e.delay;
+                            good = good && e.note >= 24 && e.note <= 127 && e.delay >= 0 && e.delay < 1.0f
+                                        && start >= busy[(size_t) e.note] - 0.001 && start + e.length <= s->totalSteps() + 0.01;
+                            busy[(size_t) e.note] = start + e.length;
+                        });
+                    check (good && notes > 4, std::string ("arp notes: ") + kArps[a].name);
+                }
+    for (int a = 1; a < kNumArps; ++a)
+    {
+        Engine e; Params q; q.play = 1; q.arp = (float) a; q.arpRate = 5; q.arpRange = 2; q.arpHold = 1;
+        e.prepare (48000); e.setParams (q); e.setTransport (0, false, 0);
+        const auto st = run (e, 4);
+        loudest = std::max (loudest, st.peak);
+        check (st.finite && st.peak < 0.99f && st.peak > 0.03f, std::string ("arp sound: ") + kArps[a].name);
+    }
+    std::printf ("arps: %d patterns, loudest peak %.2f\n", kNumArps - 1, loudest);
+}
+
+static void testParts()
+{
+    Parts parts = initialParts();
+    parts[1].setTimeSig (1);
+    const int a = parts[0].totalSteps(), b = parts[1].totalSteps();
+    check (locate (parts, 0, 1, b + 3).part == 1 && locate (parts, 0, 1, b + 3).step == 3, "loop this part");
+    check (locate (parts, 1, 0, a).part == 1 && locate (parts, 1, 0, a).step == 0 && locate (parts, 1, 0, a + b).part == 0, "A-B");
+    check (locate (parts, 3, 0, a).part == 0 && locate (parts, 3, 0, 2 * a).part == 1 && locate (parts, 3, 0, 2 * a + b).part == 0, "AABA");
+    check (static_cast<int> (kParams[p_form].max) == kNumForms - 1, "form range");
+    Engine e; Params p; p.play = 1; p.form = 1;
+    e.prepare (48000); e.setParams (p); e.setParts (parts, 0); e.setTransport (240, false, 0);
+    run (e, 0.5); check (e.getPlayingPart() == 0 && e.getStep() >= 0, "playing A");
+    run (e, a / 16.0 + 0.1); check (e.getPlayingPart() == 1 && e.getStep() == -1, "playing B, A shown");
+}
+
+static void testSoundsAndVolumes()
+{
+    static float Params::* const sound[6] = { &Params::sndKeys, &Params::sndVibes, &Params::sndMarimba, &Params::sndGtr, &Params::sndBass, &Params::sndPerc };
+    static float Params::* const vol[6] = { &Params::volKeys, &Params::volVibes, &Params::volMarimba, &Params::volGtr, &Params::volBass, &Params::volPerc };
+    static float Params::* const on[6] = { &Params::keysOn, &Params::vibesOn, &Params::marimbaOn, &Params::gtrOn, &Params::bassOn, &Params::percOn };
+    for (int inst = 0; inst < 6; ++inst)
+    {
+        std::vector<float> first;
+        for (int type = 0; type < kNumSounds; ++type)
+        {
+            Params p; p.keysOn = p.bassOn = p.percOn = 0; p.*on[inst] = 1; p.play = 1; p.room = p.water = 0; p.*sound[inst] = (float) type;
+            auto render = [&] (const Params& q, std::vector<float>& out)
+            {
+                Engine e; e.prepare (48000); e.setParams (q); e.setTransport (0, false, 0);
+                return run (e, 4, &out);
+            };
+            std::vector<float> data, quiet;
+            const auto st = render (p, data);
+            const std::string name = kSoundNames[inst][type];
+            std::printf ("  %-10s peak %.3f\n", name.c_str(), st.peak);
+            check (st.finite && st.peak > 0.02f && st.peak < 0.99f, "sound type " + name);
+            if (type == 0) first = data;
+            else
+            {
+                double diff = 0;
+                for (size_t i = 0; i < data.size(); ++i) diff += std::fabs (data[i] - first[i]);
+                check (diff / (double) data.size() > 0.0005, "sound type differs " + name);
+            }
+            p.*vol[inst] = 0;
+            check (render (p, quiet).peak < 0.001f, "volume zero " + name);
+        }
+    }
+    // 音量を全部最大にしても、割れない
+    Engine e; Params p; p.play = p.volume = 1;
+    p.keysOn = p.vibesOn = p.marimbaOn = p.gtrOn = p.bassOn = p.percOn = 1;
+    for (auto v : vol) p.*v = 1;
+    e.prepare (48000); e.setParams (p); e.setTransport (0, false, 0);
+    const auto st = run (e, 8);
+    check (st.finite && st.peak <= 1.0f, "all volumes max");
+}
+
 int main (int argc, char** argv)
 {
     for (const auto& r : kRhythms)
@@ -202,14 +299,21 @@ int main (int argc, char** argv)
     }
     testSongEditing();
     testKeys();
+    testArp();
+    testParts();
+    testSoundsAndVolumes();
     if (argc > 1)
     {
         std::vector<float> out;
         Engine e; e.prepare (48000);
         const int songs[][2] = { { 0, 0 }, { 21, 6 }, { 6, 14 } };
+        const int arps[] = { 0, 16, 29 };
+        int which = 0;
         for (auto& s : songs)
         {
-            Params p; p.play = 1;
+            Params p; p.play = 1; p.arp = (float) arps[which++];
+            if (which == 3) { p.sndKeys = 1; p.sndMarimba = 2; p.sndBass = 3; p.sndPerc = 1; }
+            if (which == 2) { p.sndKeys = 3; p.sndVibes = 2; p.sndGtr = 3; }
             Song song; song.loadRhythm (s[1]); song.loadProgression (s[0]); e.setSong (song);
             p.vibesOn = s[0] != 0 ? 1.0f : 0.0f; p.gtrOn = s[0] != 6 ? 1.0f : 0.0f; p.marimbaOn = s[0] == 6 ? 1.0f : 0.0f;
             e.setParams (p); e.setTransport (s[1] == 4 ? 108 : 118, false, 0);

@@ -27,16 +27,19 @@ private:
     int stepAt (float x) const;
     juce::Rectangle<float> blockRect (int) const;
     void deleteSelected();
+    bool arpOn() const;
+    void drawArp (juce::Graphics&, float y, bool on);
 
     MinamoProcessor& processor;
     mnm::Song song, atDragStart, lastSeen;
     std::vector<mnm::Song> history;
     std::vector<mnm::Idea> ideas;
-    int selected = 0, seenVersion = 0;
+    int selected = 0, seenVersion = 0, seenPart = 0, seenLoad = 0;
+    bool confirmCopy = false;
 
     Drag drag = Drag::none;
     int dragBlock = -1, grabStep = 0, paintLane = 0, paintValue = 0;
 
-    juce::ComboBox sig, bars, snapBox, rhythm, keyBox;
-    std::unique_ptr<juce::ComboBoxParameterAttachment> rhythmLink, keyLink;
+    juce::ComboBox sig, bars, snapBox, rhythm, keyBox, arpBox;
+    std::unique_ptr<juce::ComboBoxParameterAttachment> rhythmLink, keyLink, arpLink;
 };

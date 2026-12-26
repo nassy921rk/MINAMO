@@ -7,6 +7,7 @@
 #include <vector>
 #include "../Params.h"
 #include "Sequence.h"
+#include "Sounds.h"
 
 namespace mnm
 {
@@ -28,7 +29,7 @@ struct LowPass
 // 1音ぶん
 struct Voice
 {
-    int inst = 0, wait = 0, period = 2, pos = 0;   // wait: 鳴り始めるまでの待ち(ギターのジャラーン用)
+    int inst = 0, type = 0, wait = 0, period = 2, pos = 0;   // wait: 鳴り始めるまでの待ち(ギターのジャラーン用)
     bool active = false, held = false, sustained = false;
     int note = -1, source = 0;          // source: 0=鍵盤/MIDI  1=自動伴奏
     float vel = 0, env = 0, attack = 0, modEnv = 0, tineEnv = 0, release = 1;
@@ -81,7 +82,8 @@ public:
     {
         if (note < 0 || note > 127 || inst < 0 || inst >= kNumInstruments) return;
         Voice* v = nullptr;
-        for (auto& c : voices) if (c.active && c.note == note && c.source == source && c.inst == inst) { c.held = false; c.sustained = false; c.release = relCoeff (0.03f); c.samplesLeft = -1; c.wait = 0; }
+        if (source == 0 || delay == 0)   // 少し後で鳴る自動伴奏の音は、いま鳴っている音を切らない
+            for (auto& c : voices) if (c.active && c.note == note && c.source == source && c.inst == inst) { c.held = false; c.sustained = false; c.release = relCoeff (0.03f); c.samplesLeft = -1; c.wait = 0; }
         for (auto& c : voices) if (! c.active) { v = &c; break; }
         if (v == nullptr) { v = &voices[0]; for (auto& c : voices) if (c.age < v->age) v = &c; }
 
@@ -90,6 +92,7 @@ public:
         *v = {};
         v->active = v->held = true;
         v->inst = inst; v->wait = delay;
+        v->type = soundType (inst);
         v->note = note; v->source = source; v->vel = std::clamp (velocity, 0.0f, 1.0f);
         v->env = 1.0f; v->modEnv = 1.0f; v->tineEnv = 1.0f;
         v->inc = hz / sr;
@@ -98,6 +101,19 @@ public:
         if (inst == kMarimba) { decaySec = std::clamp (seconds * 0.09f, 0.12f, 0.5f); tineSec = 0.03f; relSec = 0.15f; }
         if (inst == kGuitar)  { decaySec = seconds * 0.5f; relSec = 0.07f; }
         if (inst == kBass)    { decaySec = 0.9f; modSec = 0.12f; relSec = 0.05f; }
+        const int type = v->type;
+        if (inst == kEPiano && type == 3)  { decaySec *= 1.4f; modSec = 0.8f; }
+        if (inst == kVibes && type == 1)   { decaySec *= 0.6f; }
+        if (inst == kVibes && type == 2)   { decaySec *= 0.5f; }
+        if (inst == kVibes && type == 3)   { decaySec *= 2.0f; relSec = 0.7f; }
+        if (inst == kMarimba && type == 1) { decaySec *= 0.6f; }
+        if (inst == kMarimba && type == 2) { decaySec *= 2.5f; }
+        if (inst == kMarimba && type == 3) { tineSec = 0.025f; }
+        if (inst == kGuitar && type == 2)  { decaySec = 0.25f; }
+        if (inst == kGuitar && type == 3)  { decaySec = seconds * 0.8f; relSec = 0.8f; }
+        if (inst == kBass && type == 1)    { decaySec = 1.4f; }
+        if (inst == kBass && type == 2)    { decaySec = 0.5f; modSec = 0.07f; }
+        if (inst == kBass && type == 3)    { decaySec = 0.6f; modSec = 0.05f; }
         v->decay = relCoeff (decaySec);
         v->modDecay = relCoeff (modSec);
         v->tineDecay = relCoeff (tineSec);
@@ -112,7 +128,8 @@ public:
             v->period = static_cast<int> (length2);
             v->mod = length2 - static_cast<float> (v->period);     // 端数(音程の補正)
             float low = 0;
-            for (int i = 0; i <= v->period; ++i) { low += 0.45f * (noise.next() - low); s[static_cast<size_t> (i)] = low; }
+            const float bright = v->type == 1 ? 0.95f : v->type == 2 ? 0.3f : v->type == 3 ? 0.22f : 0.45f;
+            for (int i = 0; i <= v->period; ++i) { low += bright * (noise.next() - low); s[static_cast<size_t> (i)] = low; }
         }
         v->samplesLeft = length;
         v->age = ++counter;
@@ -134,11 +151,13 @@ public:
         if (! down) for (auto& v : voices) v.sustained = false;
     }
 
-    void setSong (const Song& newSong) { song = newSong; }
+    void setSong (const Song& newSong) { parts = { newSong, newSong }; editPart = 0; }
+    void setParts (const Parts& p, int edit) { parts = p; editPart = std::clamp (edit, 0, kNumParts - 1); }
 
     // コードのカードを押したとき
     void playChord (int index)
     {
+        const auto& song = parts[static_cast<size_t> (editPart)];
         if (index < 0 || index >= song.count) return;
         playChord (song.blocks[static_cast<size_t> (index)].chord);
     }
@@ -164,7 +183,16 @@ public:
     }
 
     int keySound() const { return std::clamp (static_cast<int> (params.keySound + 0.5f), 0, kNumInstruments - 1); }
-    int getStep() const { return lastStep >= 0 && running() ? static_cast<int> (lastStep % song.totalSteps()) : -1; }
+    int form() const { return std::clamp (static_cast<int> (params.form + 0.5f), 0, kNumForms - 1); }
+    // いま鳴っている部(止まっていれば -1)
+    int getPlayingPart() const { return lastStep >= 0 && running() ? locate (parts, form(), editPart, lastStep).part : -1; }
+    // 編集中の部の中の升目(別の部が鳴っている間は -1)
+    int getStep() const
+    {
+        if (lastStep < 0 || ! running()) return -1;
+        const auto w = locate (parts, form(), editPart, lastStep);
+        return w.part == editPart ? w.step : -1;
+    }
 
     void render (float* left, float* right, int numSamples)
     {
@@ -175,6 +203,9 @@ public:
 
         const double stepsPerSample = bpm * 4.0 / 60.0 / static_cast<double> (sr);
         const float volTarget = params.volume;
+        // 楽器ごとの音量(75% がもとの大きさ)
+        const float vols[6] = { params.volKeys, params.volVibes, params.volMarimba, params.volGtr, params.volBass, params.volPerc };
+        for (size_t k = 0; k < mix.size(); ++k) mix[k] = (vols[k] / 0.75f) * (vols[k] / 0.75f);
         const float combFb = 0.70f + 0.18f * params.room;
 
         for (int i = 0; i < numSamples; ++i)
@@ -187,12 +218,15 @@ public:
                 if (! v.active) continue;
                 if (v.wait > 0) { --v.wait; continue; }
                 if (v.samplesLeft > 0 && --v.samplesLeft == 0) v.held = false;
-                v.attack = std::min (1.0f, v.attack + 1.0f / ((v.inst == kBass ? 0.008f : 0.003f) * sr));
+                const float rise = v.inst == kBass ? 0.008f : (v.inst == kVibes && v.type == 3) ? 0.22f : 0.003f;
+                v.attack = std::min (1.0f, v.attack + 1.0f / (rise * sr));
                 v.env *= (v.held || v.sustained) ? v.decay : v.release;
                 v.modEnv *= v.modDecay; v.tineEnv *= v.tineDecay;
-                v.ph += v.inc;  if (v.ph >= 1) v.ph -= 1;
+                v.ph += (v.inst == kMarimba && v.type == 3) ? v.inc * (1.0f + 0.6f * v.tineEnv) : v.inc;
+                if (v.ph >= 1) v.ph -= 1;
                 float s = 0, gain = 0.17f;
-                if (v.inst == kEPiano)        // 丸い胴の音 + 短い「チン」
+                if (v.type != 0 && v.inst != kGuitar) s = variation (v, gain);
+                else if (v.inst == kEPiano)   // 丸い胴の音 + 短い「チン」
                 {
                     v.mod += v.inc; if (v.mod >= 1) v.mod -= 1;
                     v.tine += v.inc * 9.01f; v.tine -= std::floor (v.tine);
@@ -223,9 +257,9 @@ public:
                     const float now = b[static_cast<size_t> (v.pos)];
                     const float next = b[static_cast<size_t> ((v.pos + 1) % len)];
                     s = now + (next - now) * (1.0f - v.mod);
-                    b[static_cast<size_t> (v.pos)] = (now * 0.5f + next * 0.5f) * 0.996f;
+                    b[static_cast<size_t> (v.pos)] = (now * 0.5f + next * 0.5f) * (v.type == 1 ? 0.998f : v.type == 2 ? 0.975f : v.type == 3 ? 0.999f : 0.996f);
                     v.pos = (v.pos + 1) % len;
-                    gain = 0.42f;
+                    gain = v.type == 1 ? 0.3f : v.type == 2 ? 0.55f : v.type == 3 ? 0.55f : 0.42f;
                 }
                 else                          // ベース: 丸くて短い
                 {
@@ -233,7 +267,7 @@ public:
                     s = std::tanh (s * 1.3f);
                     gain = 0.2f;
                 }
-                s *= v.env * v.attack * (0.25f + 0.75f * v.vel) * gain;
+                s *= v.env * v.attack * (0.25f + 0.75f * v.vel) * gain * mix[static_cast<size_t> (v.inst)];
                 l += s * (1.0f - v.pan); r += s * (1.0f + v.pan);
                 if (v.env < 0.0003f) v.active = false;
             }
@@ -251,25 +285,36 @@ public:
             if (++chorusPos >= static_cast<int> (chorusBuf.size())) chorusPos = 0;
 
             // リズム
+            const int kit = soundType (kNumInstruments);
             const float n = noise.next();
             float drums = 0, rimOut = 0;
             if (kickEnv > 0.0005f)
             {
-                kickPhase += (48.0f + 60.0f * kickEnv * kickEnv) / sr; kickPhase -= std::floor (kickPhase);
-                drums += std::sin (kTwoPi * kickPhase) * kickEnv * 0.32f;
-                kickEnv *= std::exp (-1.0f / (0.09f * sr));
+                const float base = kit == 2 ? 55.0f : kit == 3 ? 70.0f : 48.0f;
+                const float sweep = kit == 2 ? 140.0f : kit == 3 ? -30.0f : kit == 1 ? 25.0f : 60.0f;
+                kickPhase += (base + sweep * kickEnv * kickEnv) / sr; kickPhase -= std::floor (kickPhase);
+                drums += std::sin (kTwoPi * kickPhase) * kickEnv * (kit == 1 ? 0.24f : 0.32f);
+                kickEnv *= std::exp (-1.0f / ((kit == 2 ? 0.06f : 0.09f) * sr));
             }
             if (rimEnv > 0.0005f)
             {
-                rimPhase += 1750.0f / sr; rimPhase -= std::floor (rimPhase);
-                rimOut = (std::sin (kTwoPi * rimPhase) * 0.7f + n * 0.3f) * rimEnv * 0.2f;
-                rimEnv *= std::exp (-1.0f / (0.014f * sr));
+                // 0=リム  1=ブラシ  2=電子音  3=水のしずく
+                const float hz = kit == 2 ? 2400.0f : kit == 3 ? 700.0f + 900.0f * (1.0f - rimEnv) : 1750.0f;
+                rimPhase += hz / sr; rimPhase -= std::floor (rimPhase);
+                const float tone = std::sin (kTwoPi * rimPhase);
+                if (kit == 1)      rimOut = n * rimEnv * 0.09f;
+                else if (kit == 2) rimOut = (tone > 0 ? 0.09f : -0.09f) * rimEnv;
+                else if (kit == 3) rimOut = tone * rimEnv * 0.2f;
+                else               rimOut = (tone * 0.7f + n * 0.3f) * rimEnv * 0.2f;
+                rimEnv *= std::exp (-1.0f / ((kit == 1 ? 0.07f : kit == 3 ? 0.04f : 0.014f) * sr));
             }
             float sh = shakerLp.run (n); sh -= shakerHp.run (sh);
-            sh *= shakerEnv * shakerRise * 0.3f;
-            shakerRise = std::min (1.0f, shakerRise + 1.0f / (0.012f * sr));
-            shakerEnv *= std::exp (-1.0f / (0.035f * sr));
+            sh *= shakerEnv * shakerRise * (kit == 1 ? 0.2f : kit == 3 ? 0.16f : 0.3f);
+            shakerRise = std::min (1.0f, shakerRise + 1.0f / ((kit == 1 ? 0.04f : kit == 2 ? 0.001f : 0.012f) * sr));
+            shakerEnv *= std::exp (-1.0f / ((kit == 1 ? 0.085f : kit == 2 ? 0.014f : 0.035f) * sr));
             if (shakerEnv < 0.0001f) shakerEnv = 0;
+            const float perc = mix[kNumInstruments];
+            drums *= perc; rimOut *= perc; sh *= perc;
 
             l += drums + rimOut * 0.8f + sh * 0.6f;
             r += drums + rimOut * 1.1f + sh;
@@ -340,7 +385,8 @@ private:
         if (params.seqSound < 0.5f) return;
 
         const float human = params.human;
-        eventsAt (song, params, static_cast<int> (k % song.totalSteps()), [&] (const Event& e)
+        const auto where = locate (parts, form(), editPart, k);
+        eventsAt (parts[static_cast<size_t> (where.part)], params, where.step, [&] (const Event& e)
         {
             const float jitter = 0.5f + 0.5f * noise.next();
             const float vel = std::clamp (e.vel * (1.0f + noise.next() * 0.25f * human), 0.05f, 1.0f);
@@ -350,6 +396,69 @@ private:
             else if (e.inst == kDrum + 2) { kickEnv = vel; kickPhase = 0; }
             else noteOn (e.note, vel, 1, static_cast<long> (e.length / stepsPerSample), e.inst, delay);
         });
+    }
+
+    int soundType (int inst) const
+    {
+        const float t[6] = { params.sndKeys, params.sndVibes, params.sndMarimba, params.sndGtr, params.sndBass, params.sndPerc };
+        return std::clamp (static_cast<int> (t[std::clamp (inst, 0, 5)] + 0.5f), 0, kNumSounds - 1);
+    }
+
+    // 追加の音色(ギター以外)
+    float variation (Voice& v, float& gain)
+    {
+        auto wrap = [] (float& x) { x -= std::floor (x); };
+        auto partial = [&] (float ratio) { return v.inc * ratio < 0.45f ? std::sin (kTwoPi * v.tine * 1.0f) : 0.0f; };
+        const float base = std::sin (kTwoPi * v.ph);
+        if (v.inst == kEPiano)
+        {
+            if (v.type == 1)       // まろやか
+            {
+                gain = 0.17f;
+                return std::sin (kTwoPi * v.ph + 0.35f * v.vel * base) + 0.12f * v.modEnv * std::sin (2.0f * kTwoPi * v.ph);
+            }
+            if (v.type == 2)       // リード(少し歪んで、ふるえる)
+            {
+                v.mod += 5.5f / sr; wrap (v.mod);
+                const float idx = 0.3f + (0.8f + params.sparkle) * v.vel * v.modEnv;
+                gain = 0.14f;
+                return std::tanh (1.6f * std::sin (kTwoPi * v.ph + idx * std::sin (2.0f * kTwoPi * v.ph))) * (1.0f - 0.18f * (0.5f + 0.5f * std::sin (kTwoPi * v.mod)));
+            }
+            v.tine += v.inc * 3.5f; wrap (v.tine);   // ベル
+            gain = 0.14f;
+            return std::sin (kTwoPi * v.ph + (0.4f + 1.2f * params.sparkle) * v.modEnv * partial (3.5f));
+        }
+        if (v.inst == kVibes)
+        {
+            if (v.type == 1)       // 鉄琴
+            {
+                v.tine += v.inc * 2.76f; wrap (v.tine);
+                gain = 0.12f;
+                return base + partial (2.76f) * (0.2f + 0.5f * v.tineEnv) * (0.5f + params.sparkle);
+            }
+            if (v.type == 2)       // チェレスタ
+            {
+                v.tine += v.inc * 4.0f; wrap (v.tine);
+                gain = 0.13f;
+                return base + 0.25f * std::sin (2.0f * kTwoPi * v.ph) + partial (4.0f) * v.tineEnv * 0.4f;
+            }
+            v.tine += v.inc * 1.004f; wrap (v.tine);  // ガラスのパッド
+            gain = 0.085f;
+            return base + std::sin (kTwoPi * v.tine) + 0.12f * params.sparkle * std::sin (3.0f * kTwoPi * v.ph);
+        }
+        if (v.inst == kMarimba)
+        {
+            const float ratio = v.type == 1 ? 3.0f : v.type == 2 ? 5.95f : 2.0f;
+            v.tine += v.inc * ratio; wrap (v.tine);
+            gain = v.type == 1 ? 0.17f : 0.19f;
+            const float amount = v.type == 1 ? 0.7f : v.type == 2 ? 0.3f : 0.08f;
+            return base + partial (ratio) * (v.type == 3 ? 1.0f : v.tineEnv) * amount * (0.6f + params.sparkle * 0.6f);
+        }
+        // ベース
+        if (v.type == 1) { gain = 0.24f; return base; }
+        if (v.type == 2) { gain = 0.17f; return std::sin (kTwoPi * v.ph + 2.2f * v.modEnv * base); }
+        gain = 0.17f;
+        return std::tanh (1.5f * (base + 0.5f * std::sin (2.0f * kTwoPi * v.ph) + (0.15f + 0.6f * v.modEnv) * std::sin (3.0f * kTwoPi * v.ph)));
     }
 
     float tap (const std::vector<float>& b, float delay) const
@@ -370,7 +479,9 @@ private:
     double bpm = 118.0, position = 0;
     long lastStep = -1;
     Noise noise;
-    Song song = Song::initial();
+    Parts parts = initialParts();
+    int editPart = 0;
+    std::array<float, 6> mix { 1, 1, 1, 1, 1, 1 };
     std::array<std::vector<float>, kVoices> strings;
     float rimEnv = 0, rimPhase = 0, shakerEnv = 0, shakerRise = 1, kickEnv = 0, kickPhase = 0, lfo = 0;
     LowPass shakerLp, shakerHp, airLp[2], combLp[2][4];

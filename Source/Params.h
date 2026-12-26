@@ -25,7 +25,24 @@ namespace mnm
     X(bassOn,      "BASS",        1,  0.0f,   1.0f,   1.0f)  \
     X(keySound,    "KEY SOUND",   2,  0.0f,   4.0f,   0.0f)  \
     X(human,       "HUMAN",       0,  0.0f,   1.0f,   0.2f)  \
-    X(key,         "KEY",         2,  0.0f,  12.0f,   0.0f)
+    X(key,         "KEY",         2,  0.0f,  12.0f,   0.0f)  \
+    X(arp,         "ARP",         2,  0.0f,  37.0f,   0.0f)  \
+    X(arpRate,     "ARP SPEED",   2,  0.0f,   5.0f,   1.0f)  \
+    X(arpRange,    "ARP RANGE",   2,  0.0f,   2.0f,   0.0f)  \
+    X(arpHold,     "HOLD",        0,  0.0f,   1.0f,   0.5f)  \
+    X(volKeys,    "E.PIANO VOL", 0,  0.0f,   1.0f,   0.75f)  \
+    X(volVibes,   "VIBES VOL", 0,  0.0f,   1.0f,   0.75f)  \
+    X(volMarimba, "MARIMBA VOL", 0,  0.0f,   1.0f,   0.75f)  \
+    X(volGtr,     "GUITAR VOL", 0,  0.0f,   1.0f,   0.75f)  \
+    X(volBass,    "BASS VOL", 0,  0.0f,   1.0f,   0.75f)  \
+    X(volPerc,    "PERC VOL", 0,  0.0f,   1.0f,   0.75f)  \
+    X(sndKeys,    "E.PIANO SOUND", 2,  0.0f,   3.0f,   0.0f)  \
+    X(sndVibes,   "VIBES SOUND", 2,  0.0f,   3.0f,   0.0f)  \
+    X(sndMarimba, "MARIMBA SOUND", 2,  0.0f,   3.0f,   0.0f)  \
+    X(sndGtr,     "GUITAR SOUND", 2,  0.0f,   3.0f,   0.0f)  \
+    X(sndBass,    "BASS SOUND", 2,  0.0f,   3.0f,   0.0f)  \
+    X(sndPerc,    "PERC SOUND", 2,  0.0f,   3.0f,   0.0f)  \
+    X(form,       "SONG FORM", 2,  0.0f,   5.0f,   0.0f)
 
 struct Params
 {

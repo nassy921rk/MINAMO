@@ -1,6 +1,7 @@
 // 「この升目では何を鳴らすか」を決める。音を鳴らす部分と MIDI の書き出しが、同じものを使います。
 #pragma once
-#include "Song.h"
+#include <cmath>
+#include "Arp.h"
 #include "../Params.h"
 
 namespace mnm
@@ -49,7 +50,39 @@ void eventsAt (const Song& song, const Params& p, int step, Fn&& emit)
         return std::max (0.5f, static_cast<float> (len) - 0.3f);
     };
 
-    if (p.keysOn > 0.5f)
+    const int arp = static_cast<int> (p.arp + 0.5f);
+    if (p.keysOn > 0.5f && arp > 0)
+    {
+        // アルペジオ: E.PIANO の段の代わりに、コードの頭から一定の速さで1音ずつ鳴らす
+        const int rateIndex = std::clamp (static_cast<int> (p.arpRate + 0.5f), 0, kNumArpRates - 1);
+        const float rate = kArpRateSteps[rateIndex];
+        const int range = 1 + static_cast<int> (p.arpRange + 0.5f);
+        const float hold = rate * (0.35f + 1.9f * p.arpHold);
+        const float from = static_cast<float> (step - block.start);
+        for (int tick = static_cast<int> (std::ceil (from / rate - 0.001f)); static_cast<float> (tick) * rate < from + 0.999f; ++tick)
+        {
+            const auto t = arpTick (arp, range, notes, n, tick);
+            const float at = static_cast<float> (tick) * rate;
+            const float left = static_cast<float> (block.length) - at;
+            for (int i = 0; i < t.count; ++i)
+            {
+                float len = std::min (hold + rate * static_cast<float> (t.ties), left);
+                // 同じ高さの音が次に来る前に、必ず切る
+                for (int next = tick + 1; static_cast<float> (next - tick) * rate < len; ++next)
+                {
+                    const auto u = arpTick (arp, range, notes, n, next);
+                    if (std::find (u.note.begin(), u.note.begin() + u.count, t.note[(size_t) i]) != u.note.begin() + u.count)
+                    {
+                        len = static_cast<float> (next - tick) * rate;
+                        break;
+                    }
+                }
+                const float accent = std::fmod (at, 4.0f) < 0.01f ? 0.62f : 0.48f;
+                emit (Event { kEPiano, t.note[(size_t) i], accent, std::max (0.25f, len - 0.08f), std::max (0.0f, at - from) });
+            }
+        }
+    }
+    else if (p.keysOn > 0.5f)
         if (const float v = hit (laneKeys); v > 0)
             for (int i = 0; i < n; ++i) emit (Event { kEPiano, notes[(size_t) i], v * 0.7f, lengthTo (laneKeys), 0.0f });
 

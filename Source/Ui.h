@@ -94,6 +94,18 @@ inline void showKey (juce::ComboBox& box, const mnm::Song& song)
     if (box.getSelectedId() == 1) { box.setSelectedId (0, juce::dontSendNotification); box.setSelectedId (1, juce::dontSendNotification); }
 }
 
+inline void fillArpBox (juce::ComboBox& box)
+{
+    juce::String category;
+    for (int i = 0; i < mnm::kNumArps; ++i)
+    {
+        const auto& a = mnm::kArps[i];
+        if (i > 0 && category != a.category) { category = a.category; box.addSectionHeading (category); }
+        box.addItem (juce::String ("Arp: ") + a.name, i + 1);
+    }
+    box.setTitle ("Arpeggio");
+}
+
 inline void dragMidi (MinamoProcessor& p, juce::Component& source)
 {
     const auto file = p.exportMidi (juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("MINAMO"));
